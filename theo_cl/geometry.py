@@ -28,14 +28,21 @@ def progress(H, M, b, slack):
     if not np.isfinite(slack) or slack <= 0:
         raise ValueError("progress requires positive finite slack")
     lam, P = eigh(M, H)
-    if lam[0] < 1 - 1e-9:
+    return spectral_progress(lam, P.T @ b, slack)
+
+
+def spectral_progress(lam, beta, slack):
+    """One joint constraint. Direct sums can concatenate their eigen-coordinates."""
+    if not np.isfinite(slack) or slack <= 0:
+        raise ValueError("progress requires positive finite slack")
+    if lam.min() < 1 - 1e-9:
         raise ValueError("M does not dominate H")
-    k = lam[-1]
+    k = lam.max()
     if k <= 1 + 1e-12:
         return 1.0
-    if not np.any(b):
+    if not np.any(beta):
         return float(1 / np.sqrt(k))
-    weights = (P.T @ b)**2 / slack
+    weights = beta**2 / slack
 
     def score(mu):
         if mu == k:

@@ -1,0 +1,7 @@
+{
+  "seeds": [0, 1, 2, 3, 4],
+  "methods": ["current", "ewc", "gpm", "full", "top", "choose"],
+  "validation": 6000,
+  "basis_samples": 300,
+  "options": {"count": 10, "budget": 0.05, "rank": 49, "threshold": 0.95, "ridge": 0.002}
+}

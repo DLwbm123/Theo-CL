@@ -4,9 +4,11 @@
 
 [小数据实验报告](results/README.md) · [同模型 EWC 对照](results/03/README.md) · [固定协议与指标](docs/protocol.md) · [本地验收记录](docs/validation.md) · [研究路线](docs/research.md)
 
+[Permuted MNIST 线性模型](results/04/README.md) · [多层网络 GPM 对照](results/05/README.md) · [全网曲率的计算和适用范围](docs/curvature.md)
+
 ## 快速运行
 
-在仓库根目录执行。已配置好 `.venv` 时可直接从第二段开始。新环境使用 Python 3.12。数据来自 scikit-learn 自带的 Digits，计算只需要 CPU。
+在仓库根目录执行。已配置好 `.venv` 时可直接从第二段开始。新环境使用 Python 3.12。小数据对照使用 scikit-learn 自带的 Digits。以下训练都只需 CPU。
 
 ```sh
 python3.12 -m venv .venv
@@ -33,6 +35,17 @@ timeout -k 10 600 .venv/bin/python run.py 02
 # 另跑共享线性模型的 EWC 与无历史保护对照，按种子与归档结果配对
 timeout -k 10 600 .venv/bin/python compare.py
 ```
+
+### Permuted MNIST
+
+首次运行从 Keras 公开镜像下载 MNIST。两组实验分别在组内统一模型、损失和划分，跨组分开解读。实验 04 是可精确求解的线性模型，实验 05 在两层隐藏层均采用 GPM，单独替换分类头的约束。
+
+```sh
+timeout -k 10 1200 .venv/bin/python -u scale.py
+timeout -k 10 1380 .venv/bin/python -u train.py
+```
+
+可选的全网曲率检查还需 PyTorch。使用装有 PyTorch 和本项目依赖的 Python，执行 `python probe.py outputs/05/<本次运行时间戳>`。输入为训练时自动保存在该目录的首任务模型，输出为 `probe.json`。探针在训练外独立运行。
 
 ## 方法和代码
 
@@ -67,4 +80,4 @@ theta = state.theta
 
 本次[200 种子复核](results/02/summary.json)中，始终修正和按 $\rho$ 选择相对静态方案的平均准确率差分别为 **−0.025、−0.013 个百分点**，两个配对区间都跨零。全局低秩对照的均值还略高。同点诊断显示，115 次选择修正中有 49 次让下一任务的训练损失下降更多。
 
-原六种对照比较历史二次模型的存储方式。[补充实验](results/03/README.md)在同一线性模型上加入了 EWC 和只学当前任务的对照。尚未完成神经网络方法对比、理论首创性核查或大模型可扩展性验证。
+原六种对照比较历史二次模型的存储方式。[补充实验](results/03/README.md)在同一线性模型上加入了 EWC 和只学当前任务的对照。神经网络的初步实验检验了分类头局部曲率，尚未用全网 Hessian 驱动持续学习，也未完成理论首创性核查。
