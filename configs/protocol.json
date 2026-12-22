@@ -1,0 +1,10 @@
+{
+  "data": {"pixel_divisor": 128.0, "ridge": 0.002, "test_fraction": 0.3},
+  "policy": {"split": 32, "rank": 4, "budget": 0.05},
+  "methods": ["block", "global", "top", "repair", "choose", "full"],
+  "groups": {
+    "00": {"purpose": "smoke", "start": 0, "count": 2},
+    "01": {"purpose": "pilot", "start": 0, "count": 20},
+    "02": {"purpose": "replication", "start": 20, "count": 200}
+  }
+}

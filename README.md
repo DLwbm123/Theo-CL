@@ -1,0 +1,67 @@
+# Theo-CL · 有限记忆下的持续学习信赖域
+
+旧任务的曲率相同，模型当前的位置不同，还应该保留同样的方向吗？本项目研究在旧任务**总损失变化有预算上限**时，怎样压缩跨块曲率，尽可能保留新任务可实现的目标下降。
+
+[小数据实验报告](results/README.md) · [固定协议与指标](docs/protocol.md) · [本地验收记录](docs/validation.md) · [研究路线](docs/research.md)
+
+## 快速运行
+
+在仓库根目录执行。已配置好 `.venv` 时可直接从第二段开始。新环境使用 Python 3.12。数据来自 scikit-learn 自带的 Digits，计算只需要 CPU。
+
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+```
+
+```sh
+# 数学、递推、回归测试与独立多起点核验
+timeout -k 10 600 .venv/bin/python -m unittest discover -s tests
+timeout -k 10 600 .venv/bin/python -m unittest tests.extended
+
+# 导出两种子的验收结果
+timeout -k 10 600 .venv/bin/python run.py 00
+```
+
+`00` 覆盖全部六种方法，输出路径为 `outputs/00/<时间>/`。从 `summary.json` 看总表，从 `trajectory.csv` 看每个任务的学习和遗忘，从 `anchors.csv` 看同一历史状态下各候选的实际代价与收益。运行记录不覆盖旧目录。
+
+以下命令复现[两组实验结果](results/README.md)。`01` 为原预实验 0–19，`02` 为复核组 20–219。二者分别汇总，验收组不参与统计。
+
+```sh
+timeout -k 10 600 .venv/bin/python run.py 01
+timeout -k 10 600 .venv/bin/python run.py 02
+```
+
+## 方法和代码
+
+以当前任务开始时的参数为原点，在线保存 $\theta,b,c$ 和压缩曲率 $M$。新任务沿累计位移 $x$ 更新，满足
+
+$$
+\min_x\ x^\top F x + 2g^\top x
+\quad\text{s.t.}\quad c + 2b^\top x + x^\top M x \leq B.
+$$
+
+- [geometry.py](theo_cl/geometry.py) 实现约束求解、最坏可实现下降比例 $\rho$、上界 $\Phi$ 和零偏移时的最小秩。
+- [compression.py](theo_cl/compression.py) 实现白化跨块分解、半正定上界、中心修正和全局谱对照。持久状态按三角区和低秩因子存储，求解时临时展开。
+- [online.py](theo_cl/online.py) 实现锚点递推和固定秩选择。训练接口仅接收当前任务的二次目标与历史状态。
+- [digits.py](theo_cl/digits.py) 负责划分、训练和事后审计。[run.py](run.py) 读取[配置](configs/protocol.json)，输出逐种子记录、配对区间和同点诊断。本地 `reference/` 保留原稿与原脚本，未随实验发布。回归测试默认可用归档结果，训练无需任何附件。
+
+### 接入另一个二次目标
+
+每一项任务写成 $L(\theta)=\theta^\top F\theta-2z^\top\theta+\mathrm{const}$，其中 $F$ 对称正定。下面的 `objectives` 是依次提供当前任务 $(F,z)$ 的迭代器。
+
+```python
+from theo_cl import History, Policy
+
+state = History.start(64, Policy("choose", split=32, rank=4, budget=0.05))
+for F, z in objectives:
+    state = state.fit(F, z)
+theta = state.theta
+```
+
+若已有优化器给出相对任务起点的建议累计位移 $v$，可用 `state.solve(P, -P @ v)` 在正定度量 $P$ 下投影。任务内始终使用同一份起点状态。任务完成后仅调用一次 `state.append(u, F, h)`，其中 $u$ 为最终累计位移，$F,h$ 分别是新锚点处局部二次模型的半 Hessian 和半梯度。该接口不自动估计非线性网络的曲率或近似误差。
+
+## 证据边界
+
+本次[200 种子复核](results/02/summary.json)中，始终修正和按 $\rho$ 选择相对静态方案的平均准确率差分别为 **−0.025、−0.013 个百分点**，两个配对区间都跨零。全局低秩对照的均值还略高。同点诊断显示，115 次选择修正中有 49 次让下一任务的训练损失下降更多。
+
+EWC、OGD、GPM 提供约束视角的动机，当前六种对照比较的是历史二次模型的不同存储方式。尚未完成真实神经网络方法对比、理论首创性核查或大模型可扩展性验证。

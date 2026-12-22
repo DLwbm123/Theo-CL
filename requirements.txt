@@ -1,0 +1,8 @@
+# Reference numerical environment (Python 3.12).
+numpy==2.3.5
+scipy==1.17.0
+scikit-learn==1.8.0
+# Transitive versions in the local validation environment.
+joblib==1.6.0
+threadpoolctl==3.8.0
+cloudpickle==3.1.3
