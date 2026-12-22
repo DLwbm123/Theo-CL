@@ -112,7 +112,7 @@ def boundary(s, arm, t, batch, stage, old):
                max_loss_error=max((abs(r["train_change"]) for r in accepted),default=None),
                hits=sum(abs(r["length"]-.03)<=1e-9 for r in batch),
                negative=sum(r["multiplier"]<0 for r in batch),
-               model_mae=mean(abs(r["gain"]-r["mean_q"]) for r in batch) if batch else None,
+               model_mae=mean(abs(r["gain"]+r["mean_q"]) for r in batch) if batch else None,
                seconds=stage["seconds"], branch_seconds=stage["branch_seconds"])
     for k in ("cosine", "length", "gain", "mean_q", "bound", "radius1", "radius2", "gain1", "gain2"):
         row["avg_"+k] = mean(r[k] for r in batch) if batch else None
