@@ -2,7 +2,7 @@
 
 旧任务的曲率相同，模型当前的位置不同，还应该保留同样的方向吗？本项目研究在旧任务**总损失变化有预算上限**时，怎样压缩跨块曲率，尽可能保留新任务可实现的目标下降。
 
-[小数据实验报告](results/README.md) · [固定协议与指标](docs/protocol.md) · [本地验收记录](docs/validation.md) · [研究路线](docs/research.md)
+[小数据实验报告](results/README.md) · [同模型 EWC 对照](results/03/README.md) · [固定协议与指标](docs/protocol.md) · [本地验收记录](docs/validation.md) · [研究路线](docs/research.md)
 
 ## 快速运行
 
@@ -29,6 +29,9 @@ timeout -k 10 600 .venv/bin/python run.py 00
 ```sh
 timeout -k 10 600 .venv/bin/python run.py 01
 timeout -k 10 600 .venv/bin/python run.py 02
+
+# 另跑共享线性模型的 EWC 与无历史保护对照，按种子与归档结果配对
+timeout -k 10 600 .venv/bin/python compare.py
 ```
 
 ## 方法和代码
@@ -64,4 +67,4 @@ theta = state.theta
 
 本次[200 种子复核](results/02/summary.json)中，始终修正和按 $\rho$ 选择相对静态方案的平均准确率差分别为 **−0.025、−0.013 个百分点**，两个配对区间都跨零。全局低秩对照的均值还略高。同点诊断显示，115 次选择修正中有 49 次让下一任务的训练损失下降更多。
 
-EWC、OGD、GPM 提供约束视角的动机，当前六种对照比较的是历史二次模型的不同存储方式。尚未完成真实神经网络方法对比、理论首创性核查或大模型可扩展性验证。
+原六种对照比较历史二次模型的存储方式。[补充实验](results/03/README.md)在同一线性模型上加入了 EWC 和只学当前任务的对照。尚未完成神经网络方法对比、理论首创性核查或大模型可扩展性验证。

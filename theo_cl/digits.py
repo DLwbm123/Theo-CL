@@ -56,32 +56,27 @@ def train(tasks, policy):
     return trace, perf_counter() - start
 
 
-def evaluate(tasks, trace):
-    """Measure acquisition, retention and actual old training loss after fitting."""
+def score_path(tasks, parameters):
+    """Common offline metrics. The first vector is the pre-training state."""
     n = len(tasks)
+    if len(parameters) != n + 1:
+        raise ValueError("expected an initial vector and one vector per task")
     acc = np.full((n, n), np.nan)
-    bases = [task.loss(state.theta) for task, state in zip(tasks, trace[1:])]
-    before = [task.accuracy(state.theta) for task, state in zip(tasks, trace)]
-    drops = [task.loss(state.theta) - base
-             for task, state, base in zip(tasks, trace, bases)]
+    bases = [task.loss(theta) for task, theta in zip(tasks, parameters[1:])]
+    before = [task.accuracy(theta) for task, theta in zip(tasks, parameters)]
+    drops = [task.loss(theta) - base
+             for task, theta, base in zip(tasks, parameters, bases)]
     records = []
-    for t, state in enumerate(trace[1:], 1):
-        losses = [task.loss(state.theta) for task in tasks[:t]]
+    for t, theta in enumerate(parameters[1:], 1):
+        losses = [task.loss(theta) for task in tasks[:t]]
         old = sum(losses[j] - bases[j] for j in range(t-1))
-        limit = (t-1) * state.policy.budget
-        if not old <= state.c + 1e-8 or not state.c <= limit + 1e-8:
-            raise ArithmeticError(f"task {t}: actual={old}, proxy={state.c}, limit={limit}")
-        if not drops[t-1] >= -1e-8:
-            raise ArithmeticError("current loss increased despite a feasible zero step")
         for j, task in enumerate(tasks[:t]):
-            acc[t-1, j] = task.accuracy(state.theta)
+            acc[t-1, j] = task.accuracy(theta)
             records.append(dict(
                 after=t, task=j+1, negative=task.negative, positive=task.positive,
                 accuracy_pct=acc[t-1, j], before_learning_pct=before[j],
                 train_loss=losses[j], train_delta=losses[j] - bases[j],
-                acquisition_drop=drops[j], old_delta_sum=old, proxy=state.c, limit=limit,
-                next_memory=state.choice,
-                curvature_bytes=state.memory.nbytes if state.memory else 0,
+                acquisition_drop=drops[j], old_delta_sum=old,
             ))
     # Exclude the final task from forgetting, and exclude the final row
     # from the historical maximum. Improvements can give negative forgetting.
@@ -92,8 +87,26 @@ def evaluate(tasks, trace):
         acquisition_pct=np.mean(acc.diagonal()),
         acquisition_gain_pp=np.mean(acc.diagonal() - before),
         forgetting_pp=np.mean(forgetting), mean_train_drop=np.mean(drops),
-        curvature_bytes=max(row["curvature_bytes"] for row in records),
     )
+    return summary, records
+
+
+def evaluate(tasks, trace):
+    """Enforce the hard guarantees only for the constrained learners."""
+    summary, records = score_path(tasks, [state.theta for state in trace])
+    for row in records:
+        t = row["after"]
+        state = trace[t]
+        limit = (t-1) * state.policy.budget
+        if row["task"] == t:
+            old = row["old_delta_sum"]
+            if not old <= state.c + 1e-8 or not state.c <= limit + 1e-8:
+                raise ArithmeticError(f"task {t}: actual={old}, proxy={state.c}, limit={limit}")
+            if not row["acquisition_drop"] >= -1e-8:
+                raise ArithmeticError("current loss increased despite a feasible zero step")
+        row.update(proxy=state.c, limit=limit, next_memory=state.choice,
+                   curvature_bytes=state.memory.nbytes if state.memory else 0)
+    summary["curvature_bytes"] = max(row["curvature_bytes"] for row in records)
     return summary, records
 
 
