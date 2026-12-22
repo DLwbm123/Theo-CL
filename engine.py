@@ -32,11 +32,15 @@ def views(w):
                                              ((100, 784), (100, 100), (10, 100)))]
 
 
-def fit(X, y, w, order, basis, project):
+def fit(X, y, w, order, basis, project, *, filters=None):
     """Capture repeated minibatches without changing the SGD or shuffle schedule."""
     A, B, C = views(w)
-    if basis:
-        first, second, last = [X.new_tensor(np.eye(len(q))-q @ q.T) for q in basis]
+    if basis and filters is not None:
+        raise ValueError("use either bases or explicit input filters")
+    if basis or filters is not None:
+        if basis:
+            filters = [np.eye(len(q))-q @ q.T for q in basis]
+        first, second, last = [X.new_tensor(v) for v in filters]
         projected = X @ first
     else:
         projected = second = last = None
@@ -69,6 +73,8 @@ def fit(X, y, w, order, basis, project):
     w.copy_(saved)
     if hasattr(project, "shorten"):
         project.shorten.zero_()
+    if hasattr(project, "reset"):
+        project.reset(w)
     for group in order.unbind():
         buf.copy_(group)
         graph.replay()
