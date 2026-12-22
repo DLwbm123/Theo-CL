@@ -67,6 +67,8 @@ def fit(X, y, w, order, basis, project):
         for idx in buf.unbind():
             step(idx)
     w.copy_(saved)
+    if hasattr(project, "shorten"):
+        project.shorten.zero_()
     for group in order.unbind():
         buf.copy_(group)
         graph.replay()

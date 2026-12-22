@@ -2,6 +2,10 @@
 
 旧任务的曲率相同，模型当前的位置不同，还应该保留同样的方向吗？本项目研究在旧任务**总损失变化有预算上限**时，怎样压缩跨块曲率，尽可能保留新任务可实现的目标下降。
 
+**[实验 08 · 逐层累计变化约束与自适应信赖域](results/08/README.md)**
+
+在同一 MLP 上完成十项 Permuted MNIST 后，三个种子的平均测试准确率为组合版 **95.44%**、仅逐层约束 **95.23%**、GPM **93.56%**。组合版比 GPM 平均高 1.89 个百分点，训练耗时约为其 26 倍。组合版相对仅逐层约束的增益区间跨零。报告包含学习曲线、逐种子差值、真实旧损失与计算成本。
+
 [小数据实验报告](results/README.md) · [同模型 EWC 对照](results/03/README.md) · [固定协议与指标](docs/protocol.md) · [本地验收记录](docs/validation.md) · [研究路线](docs/research.md)
 
 [Permuted MNIST 线性模型](results/04/README.md) · [多层网络 GPM 对照](results/05/README.md) · [全网曲率的计算和适用范围](docs/curvature.md)
@@ -59,6 +63,8 @@ timeout -k 15 6900 python -u engine.py
 ```
 
 使用全新 `outputs/06` 目录。程序在每条轨迹结束后写出独立记录，中断重启会沿用已完成的同配置轨迹。重启需要扣除首次运行以来已经耗费的时间。最后聚合为 `seeds.csv`、`stages.csv`、`trajectory.csv` 和 `summary.json`。三种方法训练同一个网络，每种方法都从该种子的相同初始化出发。首项权重单独核对，评估不参与训练。GPU 负责优化、曲率乘积及投影，缩减矩阵的分解、基的选择及离线评估部分使用 CPU。
+
+保留实验 06 本地首任务锚点和种子表。随后可独立复现[实验 07 的误差分解](results/07/README.md#复核)和[实验 08 的逐层约束消融](results/08/README.md#复现)。实验 08 的[训练入口](next.py)调用[逐层投影](theo_cl/drift.py)，并在 `outputs/08/` 保存结果。
 
 ## 方法和代码
 
