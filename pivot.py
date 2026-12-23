@@ -98,7 +98,20 @@ def row_for(key,name,ref):
     return row
 
 
-def geometry(g,delta,history,initial,name):
+def row_products(left, right, *, pairwise):
+    """Return left @ right.T, keeping the input precision and device.
+
+    The CNN uses just two or four rows with millions of columns. For those
+    products, independent reductions avoid a slow long-K matrix multiply.
+    Keep the original reduction order available for the frozen studies.
+    """
+    if not pairwise:
+        return left @ right.T
+    a, b = left.unbind(0), right.unbind(0)
+    return torch.stack([torch.dot(x, y) for x in a for y in b]).view(len(a), len(b))
+
+
+def geometry(g,delta,history,initial,name,*,pairwise=False):
     # Rows of N span the selected endpoint normals.
     normals = []
     for a in g:
@@ -128,7 +141,8 @@ def geometry(g,delta,history,initial,name):
     if p.dot(target)>0:
         p = -p
     all_rows = torch.cat((M,p[None]))
-    error = float((all_rows@all_rows.T-torch.eye(len(all_rows),device=p.device,dtype=p.dtype)).abs().max())
+    gram = row_products(all_rows, all_rows, pairwise=pairwise)
+    error = float((gram-torch.eye(len(all_rows),device=p.device,dtype=p.dtype)).abs().max())
     if not np.isfinite(error) or error>TOL:
         raise ArithmeticError("endpoint basis")
     info = dict(free_size=size,old_norm=float(history.norm()),projected_norm=float(target.norm()),

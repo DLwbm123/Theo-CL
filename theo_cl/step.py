@@ -7,7 +7,7 @@ from torch.nn.functional import cross_entropy
 
 from levels import Model
 from pairs import solve
-from pivot import circle, geometry
+from pivot import circle, geometry, row_products
 
 EPS = 1e-6
 LENGTH = 1e-7
@@ -21,7 +21,7 @@ def unit(v):
 
 
 @torch.no_grad()
-def correct(model, history, task, data, rotate):
+def correct(model, history, task, data, rotate, *, pairwise=True):
     """A is a subset of the completed epoch, B a different current training subset."""
     model.eval()
     w = model.flat().double()
@@ -92,7 +92,8 @@ def correct(model, history, task, data, rotate):
         N = torch.stack((u,q))
         init = (N @ d)/ell
         side = unit(d-(N @ d) @ N)
-        v = None if side is None else repair(N,side,init,G @ N.T,base,ell)
+        v = None if side is None else repair(
+            N, side, init, row_products(G, N, pairwise=pairwise), base, ell)
     row["code"] = "domain"
     if v is None:
         return row
@@ -117,13 +118,13 @@ def correct(model, history, task, data, rotate):
         return row
 
     _, Gv = losses(v, grad=True)
-    geo = geometry(Gv, r, h+Hr, h, "turn")
+    geo = geometry(Gv, r, h+Hr, h, "turn", pairwise=pairwise)
     if geo is None:
         row["code"] = "tangent"
         return row
     N, e, p, info = geo
     E = torch.stack([e,p])
-    mat = (torch.stack([H(e),H(p)]) @ E.T).cpu().numpy()
+    mat = row_products(torch.stack([H(e), H(p)]), E, pairwise=pairwise).cpu().numpy()
     lin = (E @ (h+Hr)).cpu().numpy()
     angle, gain, residual = circle(info["free_size"],lin,.5*(mat+mat.T))
     row.update(angle=angle,stationary=residual,code="stationary")
@@ -133,7 +134,8 @@ def correct(model, history, task, data, rotate):
     for i in range(3):
         t = angle/(2**i)
         row.update(tries=i+1,code="repair")
-        z = repair(N, math.cos(t)*e+math.sin(t)*p, x0, Gv @ N.T, match, actual)
+        z = repair(N, math.cos(t)*e+math.sin(t)*p, x0,
+                   row_products(Gv, N, pairwise=pairwise), match, actual)
         if z is None:
             continue
         step = z-w

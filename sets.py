@@ -19,8 +19,8 @@ SEEDS = (0, 1, 2)
 ARMS = ("gpm", "turn", "sgp", "sgp05", "ridge", "joint2", "sgd")
 
 
-def guard():
-    files = [x for p in (D,Path("cache")) for x in p.rglob("*") if x.is_file()]
+def guard(folder=D):
+    files = [x for p in (folder,Path("cache")) for x in p.rglob("*") if x.is_file()]
     used = sum(x.stat().st_blocks*512 for x in files)
     if used > 2_000_000_000:
         raise RuntimeError("storage limit")
@@ -61,7 +61,7 @@ def epoch(net, task, data, history, order, lr):
             head.add_(head.grad,alpha=-lr)
 
 
-def train_task(net, history, samples, s, arm, t, trial=False):
+def train_task(net, history, samples, s, arm, t, trial=False, *, pairwise=False):
     train, valid = samples
     x,y = train
     lr = .05 if arm == "sgp05" else .01
@@ -78,7 +78,8 @@ def train_task(net, history, samples, s, arm, t, trial=False):
             torch.cuda.synchronize()
             t0 = perf_counter()
             A, B = order[-128:], order[-256:-128]
-            record = correct(net,history,t,[(x[i],y[i]) for i in (A,B)],arm=="turn")
+            record = correct(net,history,t,[(x[i],y[i]) for i in (A,B)],arm=="turn",
+                             pairwise=pairwise)
             torch.cuda.synchronize()
             correction_seconds += perf_counter()-t0
             updates.append(dict(seed=s,arm=arm,task=t+1,epoch=e,**record))
@@ -138,19 +139,19 @@ def metrics(s, arm, rows, stages):
                                                         "accepted","rotated","kept_rotations")})
 
 
-def train_arm(s, arm, data, root):
+def train_arm(s, arm, data, root, *, folder=D, pairwise=False):
     torch.manual_seed(s)
     net = Network().cuda()
     history = History(arm)
     snapshots, stages, actions = [cpu_copy(net)], [], []
-    common = D/f"{s}-first.pt"
+    common = folder/f"{s}-first.pt"
     for t, split in enumerate(data):
         if t == 0 and arm != "sgp05" and common.exists():
             checkpoint = torch.load(common, map_location="cpu", weights_only=True)
             state, stage, records = checkpoint["state"], dict(checkpoint["stage"],arm=arm), []
             net.load_state_dict(state)
         else:
-            state, stage, records = train_task(net,history,split,s,arm,t)
+            state, stage, records = train_task(net,history,split,s,arm,t,pairwise=pairwise)
             if t == 0 and arm != "sgp05":
                 torch.save(dict(state=state,stage=stage),common.with_suffix(".part"))
                 common.with_suffix(".part").replace(common)
@@ -165,14 +166,14 @@ def train_arm(s, arm, data, root):
         stage.update(memory_seconds=perf_counter()-start, ranks="/".join(map(str,ranks)))
         stages.append(stage)
         print("stage",s,ARMS.index(arm),t+1,stage["epochs"],stage["selection"],
-              stage["accepted"],stage["rotated"],round(stage["fit_seconds"],2),guard(),flush=True)
+              stage["accepted"],stage["rotated"],round(stage["fit_seconds"],2),guard(folder),flush=True)
     print("locked",s,ARMS.index(arm),flush=True)
     rows = measure(s,arm,net,snapshots,root)
     summary = metrics(s,arm,rows,stages)
     return dict(trajectory=rows,stages=stages,updates=actions,seeds=[summary])
 
 
-def smoke():
+def smoke(*, pairwise=False):
     # Synthetic data only. Verify finite writeback and all filter families.
     torch.manual_seed(132)
     net = Network().cuda()
@@ -184,7 +185,7 @@ def smoke():
         hist.update(net,x[:125],0)
         if a!="turn":
             hist.update(net,x[125:250],1)
-        _, _, actions = train_task(net,hist,sample,0,a,1,True)
+        _, _, actions = train_task(net,hist,sample,0,a,1,True,pairwise=pairwise)
         if a=="turn":
             print("check",[(r["code"],r["q_reference"],r["q_final"]) for r in actions],flush=True)
             if not any(r["rotated"] for r in actions):
@@ -196,7 +197,7 @@ def smoke():
     print("checked", torch.cuda.max_memory_allocated(), flush=True)
 
 
-def main():
+def configure():
     resource.setrlimit(resource.RLIMIT_FSIZE, (120_000_000,120_000_000))
     if torch.cuda.device_count()!=1:
         raise RuntimeError("select one GPU")
@@ -208,6 +209,10 @@ def main():
     torch.backends.cudnn.allow_tf32 = False
     torch.backends.cudnn.benchmark = False
     torch.backends.cudnn.deterministic = True
+
+
+def main():
+    configure()
     D.mkdir(parents=True,exist_ok=True)
     print("start",guard(),flush=True)
     smoke()
