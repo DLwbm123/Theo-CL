@@ -1,0 +1,156 @@
+"""Two-batch constrained correction and optional endpoint rotation in the CNN."""
+import math
+
+import numpy as np
+import torch
+from torch.nn.functional import cross_entropy
+
+from levels import Model
+from pairs import solve
+from pivot import circle, geometry
+
+EPS = 1e-6
+LENGTH = 1e-7
+
+
+def unit(v):
+    n = v.norm()
+    if not torch.isfinite(n):
+        raise ArithmeticError("nonfinite basis")
+    return v/n if n > 1e-12 else None
+
+
+@torch.no_grad()
+def correct(model, history, task, data, rotate):
+    """A is a subset of the completed epoch, B a different current training subset."""
+    model.eval()
+    w = model.flat().double()
+    row = dict(reference=0, rotated=0, code="basis", q_reference=0., q_final=0.,
+               length=0., difference=0., first=0., second=0., match_a=0., match_b=0.,
+               angle=0., tries=0, kkt=0., stationary=0.)
+
+    def losses(v, count=2, grad=False):
+        with torch.set_grad_enabled(grad):
+            x = v.float().detach().requires_grad_(grad)
+            ce = torch.stack([cross_entropy(model(a,task,vector=x).double(), y)
+                              for a,y in data[:count]])
+            if not torch.isfinite(ce).all():
+                raise ArithmeticError("nonfinite probe")
+            if not grad:
+                return ce
+            G = torch.stack([torch.autograd.grad(c,x,retain_graph=i+1<count)[0].double()
+                             for i,c in enumerate(ce)])
+            return ce.detach(), G
+
+    def repair(normals, direction, x, J, target, length):
+        # The fixed-normal Newton iteration always evaluates the float32 candidate.
+        if torch.linalg.cond(J) > 1e10:
+            return None
+        inv = torch.linalg.inv(J)
+        for i in range(9):
+            rem = 1.-x.dot(x)
+            if not torch.isfinite(rem) or rem <= 0:
+                return None
+            trial = (w+length*(x @ normals+rem.sqrt()*direction)).float().double()
+            err = losses(trial,len(x))-target[:len(x)]
+            if err.abs().max() < 1e-7 or i == 8:
+                return trial
+            x = x-(inv @ err)/length
+
+    def H(v):
+        return history.gradient(model, v, False)
+
+    base, G = losses(w, grad=True)
+    u = unit(-G[0])
+    if u is None:
+        return row
+    q = unit(-G[1]+u.dot(G[1])*u)
+    if q is None:
+        return row
+    h = history.gradient(model,w,True)
+    U, V = [], []
+    for i in range(3):
+        p = (-h if i == 0 else V[-1]) if i < 2 else q
+        for _ in range(2):
+            for v in [u]+U:
+                p = p-v.dot(p)*v
+        p = unit(p)
+        if p is None:
+            return row
+        U.append(p)
+        V.append(H(p))
+    U, V = torch.stack(U), torch.stack(V)
+    b, K = U @ h, V @ U.T
+    small = Model(b.cpu().numpy(), K.cpu().numpy())
+    coeff, info = solve(small, -(U @ q).cpu().numpy(), "joint2")
+    row["kkt"] = info["residual"]
+    d = w.new_tensor(coeff) @ U
+    ell = info["length"]
+    N = u[None]
+    v = repair(N, d/ell, w.new_zeros(1), G[:1] @ N.T, base, ell)
+    if v is not None and losses(v)[1] > base[1]+EPS:
+        N = torch.stack((u,q))
+        init = (N @ d)/ell
+        side = unit(d-(N @ d) @ N)
+        v = None if side is None else repair(N,side,init,G @ N.T,base,ell)
+    row["code"] = "domain"
+    if v is None:
+        return row
+    r = v-w
+    actual = float(r.norm())
+    match = losses(v)
+    da, db = (match-base).tolist()
+    row["code"] = "reference_check"
+    if abs(actual-ell)>LENGTH or abs(da)>EPS or db>EPS:
+        return row
+    Hr = H(r)
+    change = float((h+.5*Hr).dot(r))
+    if not math.isfinite(change):
+        raise ArithmeticError("bad reference")
+    if change>=0:
+        row["code"] = "reference_cost"
+        return row
+    row.update(reference=1, q_reference=change, q_final=change, length=actual, first=da,
+               second=db, code="reference")
+    model.assign(v)
+    if not rotate:
+        return row
+
+    _, Gv = losses(v, grad=True)
+    geo = geometry(Gv, r, h+Hr, h, "turn")
+    if geo is None:
+        row["code"] = "tangent"
+        return row
+    N, e, p, info = geo
+    E = torch.stack([e,p])
+    mat = (torch.stack([H(e),H(p)]) @ E.T).cpu().numpy()
+    lin = (E @ (h+Hr)).cpu().numpy()
+    angle, gain, residual = circle(info["free_size"],lin,.5*(mat+mat.T))
+    row.update(angle=angle,stationary=residual,code="stationary")
+    if gain <= 0:
+        return row
+    x0 = N @ r/actual
+    for i in range(3):
+        t = angle/(2**i)
+        row.update(tries=i+1,code="repair")
+        z = repair(N, math.cos(t)*e+math.sin(t)*p, x0, Gv @ N.T, match, actual)
+        if z is None:
+            continue
+        step = z-w
+        err = float(abs(step.norm()-actual))
+        values = losses(z)
+        da, db = (values-base).tolist()
+        a, b = (values-match).tolist()
+        row["code"] = "match"
+        if err>LENGTH or max(abs(da),db,abs(a),abs(b))>EPS:
+            continue
+        cost = float((h+.5*H(step)).dot(step))
+        if not math.isfinite(cost):
+            raise ArithmeticError("nonfinite rotation")
+        row["code"] = "cost"
+        if cost < change:
+            model.assign(z)
+            row.update(rotated=1, code="turn", q_final=cost, first=da, second=db,
+                       difference=err, match_a=a, match_b=b)
+            break
+    return row
