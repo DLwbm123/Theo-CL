@@ -73,7 +73,7 @@ def smoke():
     print("checked", len(rows), h.size(), rows[-1]["jump_t"], rows[-1]["jump_a"], flush=True)
 
 
-def run(s, mode, data, root):
+def run(s, mode, data, root, *, folder=OUT):
     torch.cuda.reset_peak_memory_stats()
     history = []
     def collect(row):
@@ -81,7 +81,7 @@ def run(s, mode, data, root):
             raise ArithmeticError("unexpected history size")
         history.append(dict(seed=s, arm=mode, **row))
     h = FixedHistory(mode, collect)
-    raw = train_arm(s,"joint2",data,root,folder=OUT,pairwise=True,initial_lr=.05,
+    raw = train_arm(s,"joint2",data,root,folder=folder,pairwise=True,initial_lr=.05,
                     correction_fn=reference,history=h)
     assert not h.records and h.active is None and h.count == 9
     for group in raw.values():

@@ -39,8 +39,8 @@ def squared(x):
 
 @torch.no_grad()
 def merge(previous, R, S, w, mode):
-    """Keep the two partial traces of the sum. Measure both updates at w."""
-    if mode not in ("T", "A"):
+    """Keep both partial traces. L centers the whole surrogate on w."""
+    if mode not in ("T", "A", "L"):
         raise ValueError("unknown affine profile")
     R, S = .5*(R+R.T), .5*(S+S.T)
     left, right = pack(R)*S.trace(), pack(S)*R.trace()
@@ -63,7 +63,8 @@ def merge(previous, R, S, w, mode):
     stats = torch.stack([squared(inherited), squared(current),
                          squared((current-carried)-inherited),
                          squared((current-direct)-inherited)])
-    return (left, right, carried if mode == "T" else direct), stats
+    b = {"T": carried, "A": direct, "L": current}[mode]
+    return (left, right, b), stats
 
 
 class FixedHistory(History):
@@ -100,9 +101,10 @@ class FixedHistory(History):
             raise ArithmeticError("gradient continuity")
         self.blocks = new
         self.count += 1
+        jump = {"T": jump_t, "A": jump_a, "L": inherited}[self.mode]
         self.report(dict(after=self.count, history_bytes=self.size(), inherited=inherited,
                          scale=scale, jump_t=jump_t, jump_a=jump_a,
-                         jump=jump_t if self.mode == "T" else jump_a))
+                         jump=jump))
         return []
 
     @contextmanager
