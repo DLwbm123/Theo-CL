@@ -59,9 +59,9 @@ def validate():
     print("checked", len(actions), h.size(), max(r["inverse_rms"] for r in rows), flush=True)
 
 
-def run(s, mode, data, root):
+def run(s, mode, data, root, *, folder=OUT):
     if mode in ("T","L"):
-        return fixed_run(s,mode,data,root,folder=OUT)
+        return fixed_run(s,mode,data,root,folder=folder)
     torch.cuda.reset_peak_memory_stats()
     history = []
     def collect(row):
@@ -69,7 +69,7 @@ def run(s, mode, data, root):
             raise ArithmeticError("unexpected history size")
         history.append(dict(seed=s,arm=mode,**row))
     h = History("sgp05") if mode=="S" else Shared(mode=="M",collect)
-    raw = train_arm(s,h.arm,data,root,folder=OUT,pairwise=True,initial_lr=.05,history=h)
+    raw = train_arm(s,h.arm,data,root,folder=folder,pairwise=True,initial_lr=.05,history=h)
     for rows in raw.values():
         for r in rows:
             r["arm"] = mode
