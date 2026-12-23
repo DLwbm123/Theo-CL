@@ -61,7 +61,8 @@ def epoch(net, task, data, history, order, lr):
             head.add_(head.grad,alpha=-lr)
 
 
-def train_task(net, history, samples, s, arm, t, trial=False, *, pairwise=False):
+def train_task(net, history, samples, s, arm, t, trial=False, *, pairwise=False,
+               correction_fn=correct):
     train, valid = samples
     x,y = train
     lr = .05 if arm == "sgp05" else .01
@@ -78,8 +79,8 @@ def train_task(net, history, samples, s, arm, t, trial=False, *, pairwise=False)
             torch.cuda.synchronize()
             t0 = perf_counter()
             A, B = order[-128:], order[-256:-128]
-            record = correct(net,history,t,[(x[i],y[i]) for i in (A,B)],arm=="turn",
-                             pairwise=pairwise)
+            record = correction_fn(net,history,t,[(x[i],y[i]) for i in (A,B)],arm=="turn",
+                                   pairwise=pairwise)
             torch.cuda.synchronize()
             correction_seconds += perf_counter()-t0
             updates.append(dict(seed=s,arm=arm,task=t+1,epoch=e,**record))
@@ -139,7 +140,7 @@ def metrics(s, arm, rows, stages):
                                                         "accepted","rotated","kept_rotations")})
 
 
-def train_arm(s, arm, data, root, *, folder=D, pairwise=False):
+def train_arm(s, arm, data, root, *, folder=D, pairwise=False, correction_fn=correct):
     torch.manual_seed(s)
     net = Network().cuda()
     history = History(arm)
@@ -151,7 +152,8 @@ def train_arm(s, arm, data, root, *, folder=D, pairwise=False):
             state, stage, records = checkpoint["state"], dict(checkpoint["stage"],arm=arm), []
             net.load_state_dict(state)
         else:
-            state, stage, records = train_task(net,history,split,s,arm,t,pairwise=pairwise)
+            state, stage, records = train_task(net,history,split,s,arm,t,pairwise=pairwise,
+                                              correction_fn=correction_fn)
             if t == 0 and arm != "sgp05":
                 torch.save(dict(state=state,stage=stage),common.with_suffix(".part"))
                 common.with_suffix(".part").replace(common)
