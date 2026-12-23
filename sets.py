@@ -62,10 +62,12 @@ def epoch(net, task, data, history, order, lr):
 
 
 def train_task(net, history, samples, s, arm, t, trial=False, *, pairwise=False,
-               correction_fn=correct):
+               correction_fn=correct, initial_lr=None):
     train, valid = samples
     x,y = train
-    lr = .05 if arm == "sgp05" else .01
+    lr = (.05 if arm == "sgp05" else .01) if initial_lr is None else initial_lr
+    if not (0 < lr < math.inf):
+        raise ValueError("invalid initial learning rate")
     low = lr/1000
     best, wait, updates, correction_seconds = math.inf, 0, [], 0.
     torch.cuda.synchronize()
@@ -104,6 +106,8 @@ def train_task(net, history, samples, s, arm, t, trial=False, *, pairwise=False,
                  correction_seconds=correction_seconds, corrections=len(updates),
                  accepted=sum(r["reference"] for r in updates), rotated=sum(r["rotated"] for r in updates),
                  kept_rotations=sum(r["rotated"] for r in updates[:best_epoch]))
+    if initial_lr is not None:
+        stage["initial_lr"] = initial_lr
     return state, stage, updates
 
 
@@ -140,21 +144,26 @@ def metrics(s, arm, rows, stages):
                                                         "accepted","rotated","kept_rotations")})
 
 
-def train_arm(s, arm, data, root, *, folder=D, pairwise=False, correction_fn=correct):
+def train_arm(s, arm, data, root, *, folder=D, pairwise=False, correction_fn=correct,
+              initial_lr=None):
     torch.manual_seed(s)
     net = Network().cuda()
     history = History(arm)
     snapshots, stages, actions = [cpu_copy(net)], [], []
-    common = folder/f"{s}-first.pt"
+    share_first = initial_lr is not None or arm != "sgp05"
+    tag = "" if initial_lr is None else f"-{initial_lr}"
+    common = folder/f"{s}{tag}-first.pt"
     for t, split in enumerate(data):
-        if t == 0 and arm != "sgp05" and common.exists():
+        if t == 0 and share_first and common.exists():
             checkpoint = torch.load(common, map_location="cpu", weights_only=True)
             state, stage, records = checkpoint["state"], dict(checkpoint["stage"],arm=arm), []
+            if stage.get("initial_lr") != initial_lr:
+                raise ValueError("first task learning rate mismatch")
             net.load_state_dict(state)
         else:
             state, stage, records = train_task(net,history,split,s,arm,t,pairwise=pairwise,
-                                              correction_fn=correction_fn)
-            if t == 0 and arm != "sgp05":
+                                              correction_fn=correction_fn,initial_lr=initial_lr)
+            if t == 0 and share_first:
                 torch.save(dict(state=state,stage=stage),common.with_suffix(".part"))
                 common.with_suffix(".part").replace(common)
         snapshots.append(state)
