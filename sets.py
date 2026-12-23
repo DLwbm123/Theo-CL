@@ -145,10 +145,13 @@ def metrics(s, arm, rows, stages):
 
 
 def train_arm(s, arm, data, root, *, folder=D, pairwise=False, correction_fn=correct,
-              initial_lr=None):
+              initial_lr=None, history=None):
     torch.manual_seed(s)
     net = Network().cuda()
-    history = History(arm)
+    if history is None:
+        history = History(arm)
+    elif history.arm != arm or history.maps:
+        raise ValueError("expected an empty history for this arm")
     snapshots, stages, actions = [cpu_copy(net)], [], []
     share_first = initial_lr is not None or arm != "sgp05"
     tag = "" if initial_lr is None else f"-{initial_lr}"
