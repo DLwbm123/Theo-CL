@@ -21,7 +21,7 @@ def unit(v):
 
 
 @torch.no_grad()
-def correct(model, history, task, data, rotate, *, pairwise=True, normal=None):
+def correct(model, history, task, data, rotate, *, pairwise=True, normal=None, frontier=None):
     """A is a subset of the completed epoch, B a different current training subset."""
     model.eval()
     w = model.flat().double()
@@ -120,6 +120,33 @@ def correct(model, history, task, data, rotate, *, pairwise=True, normal=None):
         return row
     row.update(reference=1, q_reference=change, q_final=change, length=actual, first=da,
                second=db, code="reference")
+    if frontier is not None:
+        if rotate or normal is not None or not pairwise:
+            raise ValueError("expected the unmodified two-batch reference")
+        del V
+        N = torch.stack((u,q))
+        J = row_products(G, N, pairwise=True)
+
+        def realize(coords, drop):
+            # Use the original Newton repair, now targeting a nonzero decrease on B.
+            z = w.new_tensor(coords) @ U
+            radius = float(z.norm())
+            side = unit(z-(N @ z) @ N)
+            if side is None or radius<=1.e-12:
+                return None
+            target = base-base.new_tensor([0.,drop])
+            trial = repair(N,side,(N @ z)/radius,J,target,radius)
+            if trial is None:
+                return None
+            r = trial-w
+            length = float(r.norm())
+            first,second = (losses(trial)-base).tolist()
+            cost = float((h+.5*H(r)).dot(r))
+            if not all(map(math.isfinite,(cost,length,first,second))):
+                raise ArithmeticError("invalid repaired candidate")
+            return trial, (length,first,second,cost)
+
+        v = frontier(small,coeff,(U @ q).cpu().numpy(),-float(G[1].dot(q)),realize,v,row)
     model.assign(v)
     if not rotate:
         return row

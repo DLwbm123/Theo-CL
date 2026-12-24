@@ -84,7 +84,12 @@ def train_task(net, history, samples, s, arm, t, trial=False, *, pairwise=False,
             torch.cuda.synchronize()
             t0 = perf_counter()
             A, B = order[-128:], order[-256:-128]
-            record = correction_fn(net,history,t,[(x[i],y[i]) for i in (A,B)],arm=="turn",
+            indices = [A,B]
+            if getattr(correction_fn,"measure_early",False):
+                if len(order)<384:
+                    raise ValueError("three disjoint batches required")
+                indices.append(order[:128])
+            record = correction_fn(net,history,t,[(x[i],y[i]) for i in indices],arm=="turn",
                                    pairwise=pairwise)
             torch.cuda.synchronize()
             correction_seconds += perf_counter()-t0
