@@ -21,7 +21,7 @@ def unit(v):
 
 
 @torch.no_grad()
-def correct(model, history, task, data, rotate, *, pairwise=True):
+def correct(model, history, task, data, rotate, *, pairwise=True, normal=None):
     """A is a subset of the completed epoch, B a different current training subset."""
     model.eval()
     w = model.flat().double()
@@ -61,18 +61,25 @@ def correct(model, history, task, data, rotate, *, pairwise=True):
         return history.gradient(model, v, False)
 
     base, G = losses(w, grad=True)
-    u = unit(-G[0])
+    if normal is not None:
+        if rotate or normal.shape!=w.shape or abs(float(normal.norm())-1.)>1.e-8:
+            raise ValueError("invalid extra normal")
+        tangents = G - (G @ normal)[:,None]*normal
+    else:
+        tangents = G
+    u = unit(-tangents[0])
     if u is None:
         return row
-    q = unit(-G[1]+u.dot(G[1])*u)
+    q = unit(-tangents[1]+u.dot(tangents[1])*u)
     if q is None:
         return row
     h = history.gradient(model,w,True)
     U, V = [], []
+    fixed = [u] if normal is None else [normal,u]
     for i in range(3):
         p = (-h if i == 0 else V[-1]) if i < 2 else q
         for _ in range(2):
-            for v in [u]+U:
+            for v in fixed+U:
                 p = p-v.dot(p)*v
         p = unit(p)
         if p is None:

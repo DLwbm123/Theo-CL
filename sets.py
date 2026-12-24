@@ -42,13 +42,15 @@ def score(net, t, data):
     return loss, 100.*(logits.argmax(1)==y).sum().item()/len(y)
 
 
-def epoch(net, task, data, history, order, lr):
+def epoch(net, task, data, history, order, lr, *, observe=None):
     net.train()
     x,y = data
     for ids in order.split(64):
         net.zero_grad(set_to_none=True)
         F.cross_entropy(net(x[ids],task),y[ids]).backward()
         with torch.no_grad():
+            if observe is not None:
+                observe(net, len(ids))
             for j,w in enumerate(net.weights()):
                 grad = w.grad
                 if history.maps:
@@ -76,7 +78,8 @@ def train_task(net, history, samples, s, arm, t, trial=False, *, pairwise=False,
         # Epoch RNG is independent of the other methods' stopping epochs.
         torch.manual_seed(810000+s*10000+t*300+e)
         order = torch.as_tensor(np.random.default_rng([s,t,e,501]).permutation(len(x)), device=x.device)
-        epoch(net,t,train,history,order,lr)
+        observe = getattr(correction_fn,"observe",None) if t else None
+        epoch(net,t,train,history,order,lr,observe=observe)
         if t and arm in ("turn","joint2"):
             torch.cuda.synchronize()
             t0 = perf_counter()
