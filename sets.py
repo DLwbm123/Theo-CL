@@ -153,7 +153,7 @@ def metrics(s, arm, rows, stages):
 
 
 def train_arm(s, arm, data, root, *, folder=D, pairwise=False, correction_fn=correct,
-              initial_lr=None, history=None):
+              initial_lr=None, history=None, path_recorder=None):
     torch.manual_seed(s)
     net = Network().cuda()
     if history is None:
@@ -177,6 +177,8 @@ def train_arm(s, arm, data, root, *, folder=D, pairwise=False, correction_fn=cor
             if t == 0 and share_first:
                 torch.save(dict(state=state,stage=stage),common.with_suffix(".part"))
                 common.with_suffix(".part").replace(common)
+        if t and path_recorder is not None:
+            path_recorder.record(net,history,s,t,split,snapshots[-1],state)
         snapshots.append(state)
         actions.extend(records)
         start = perf_counter()
