@@ -122,6 +122,10 @@ class Budget:
     def record_map(self,row):
         self.residual = row["inverse_rms"]
 
+    def increments(self,R,S):
+        """Raw partial traces before merging with earlier tasks."""
+        return R*S.trace(), S*R.trace()
+
     def size(self):
         arrays = [x for left,right,b in self.blocks for x in (*left,*right,b)]
         return self.single.size()+sum(v.untyped_storage().nbytes() for v in arrays)
@@ -142,7 +146,7 @@ class Budget:
             a = patch_rows(feature,j).double()
             S = (a.T @ a)/len(a)
             R = R.double()
-            left,right = R*S.trace(), S*R.trace()
+            left,right = self.increments(R,S)
             if prior is not None:
                 left.add_(materialize(prior[0]))
                 right.add_(materialize(prior[1]))
