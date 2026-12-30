@@ -42,16 +42,21 @@ class Trial:
     def __init__(self, arm):
         self.arm = arm
         self.rule = None if arm=="C" else Choice(arm=="P")
+        self.other = Choice(True)
+        self.compare = ("E","P")
         self.shadows = []
         self.extra = 0.
 
+    def compare_at(self,t):
+        return self.arm=="E" and t>=2 and self.epoch in (2,5,8)
+
     def __call__(self, net, history, t, data, rotate, *, pairwise):
         self.epoch += 1
-        shadow = self.arm=="E" and t>=2 and self.epoch in (2,5,8)
+        shadow = self.compare_at(t)
         if shadow:
             then = perf_counter()
             before = cpu_copy(net)
-            other = correct(net,history,t,data,False,choice=Choice(True))
+            other = correct(net,history,t,data,False,choice=self.other)
             alt = net.flat().cpu()
             net.load_state_dict(before)
             torch.cuda.synchronize()
@@ -76,7 +81,7 @@ class Trial:
                 results.append(np.array([score(net,k,check[k]) for k in range(t+1)]))
             key = dict(seed=seed, task=t+1, epoch=e)
             row = dict(key, distance=float((actual-alt).double().norm()))
-            for mode,vals,action in zip(("E","P"),results[1:],(left,right),strict=True):
+            for mode,vals,action in zip(self.compare,results[1:],(left,right),strict=True):
                 delta = vals-results[0]
                 row.update({mode+"_"+k:v for k,v in dict(
                     worst=delta[:-1,0].max(), old=delta[:-1,0].mean(),
@@ -87,7 +92,7 @@ class Trial:
             probes.append(row)
             for j,items in enumerate(zip(*results,strict=True)):
                 line = dict(key, measured=j+1)
-                for mode,(loss,acc) in zip(("start","E","P"),items,strict=True):
+                for mode,(loss,acc) in zip(("start",*self.compare),items,strict=True):
                     line.update({mode+"_ce":loss,mode+"_pct":acc})
                 details.append(line)
         return probes,details
@@ -116,16 +121,18 @@ def validate():
     print("checked",h.size(),guard(OUT),flush=True)
 
 
-def run(seed,arm,data,check):
+def run(seed,arm,data,check,*,output=OUT,first=OUT,trial=Trial,memory=Memory,labels=ARMS):
     torch.manual_seed(seed)
     torch.cuda.reset_peak_memory_stats()
     net = Network().cuda()
     history,stages,actions = [],[],[]
     reporter = lambda r: history.append(dict(seed=seed,arm=arm,**r))
-    h = Budget("C",reporter) if arm=="C" else Memory(reporter)
+    h = Budget("C",reporter) if arm=="C" else memory(reporter)
     states = [cpu_copy(net)]
-    rule = Trial(arm)
-    path = OUT/f"{seed}-first.pt"
+    rule = trial(arm)
+    path = first/f"{seed}-first.pt"
+    if first!=output and not path.is_file():
+        raise FileNotFoundError("shared first task required")
     for t,split in enumerate(data):
         rule.epoch = 0
         if t==0 and path.exists():
@@ -150,9 +157,9 @@ def run(seed,arm,data,check):
         torch.cuda.synchronize()
         stage.update(arm=arm,memory_seconds=perf_counter()-then)
         stages.append(stage)
-        print("stage",seed,ARMS.index(arm),t+1,stage["selection"],stage["accepted"],
-              round(stage["fit_seconds"],2),guard(OUT),flush=True)
-    print("locked",seed,ARMS.index(arm),flush=True)
+        print("stage",seed,labels.index(arm),t+1,stage["selection"],stage["accepted"],
+              round(stage["fit_seconds"],2),guard(output),flush=True)
+    print("locked",seed,labels.index(arm),flush=True)
     peak = torch.cuda.max_memory_allocated()
     checks = []
     for t,batch in enumerate(check):

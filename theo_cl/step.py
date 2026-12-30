@@ -91,6 +91,12 @@ def correct(model, history, task, data, rotate, *, pairwise=True, normal=None, f
             return row
         U.append(p)
         V.append(H(p))
+    augment = getattr(choice, "augment", None)
+    if augment is not None:
+        p = augment(model, history, h, u, q, U, row)
+        if p is not None:
+            U.append(p)
+            V.append(H(p))
     U, V = torch.stack(U), torch.stack(V)
     b, K = U @ h, V @ U.T
     small = Model(b.cpu().numpy(), K.cpu().numpy())
