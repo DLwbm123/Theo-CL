@@ -108,9 +108,12 @@ def affine(previous, pair, w, recenter):
 
 
 class Budget:
-    def __init__(self, mode, report):
+    def __init__(self, mode, report, *, reserve=0):
         if mode not in ("C","U","D"):
             raise ValueError("invalid profile")
+        if not 0 <= reserve < LIMIT or (reserve and mode != "C"):
+            raise ValueError("invalid spectral reserve")
+        self.limit = LIMIT-reserve
         self.arm = "joint2"
         self.mode = mode
         self.report = report
@@ -157,10 +160,10 @@ class Budget:
             spectra.extend([spectrum(left,z),spectrum(right,z)])
         assert tuple(len(q) for q,_ in spectra)==DIMS
         curves = [energy(q) for q,_ in spectra]
-        optimal = allocate(curves,LIMIT)
+        optimal = allocate(curves,self.limit)
         ranks = UNIFORM if self.mode=="U" else optimal
         best,uniform = error2(curves,optimal),error2(curves,UNIFORM)
-        if best>uniform+1.e-11:
+        if self.limit==LIMIT and best>uniform+1.e-11:
             raise ArithmeticError("feasible comparison violated")
         blocks,stats,checks = [],[],[]
         for j,(w,prior) in enumerate(zip(model.weights(),old,strict=True)):
@@ -180,7 +183,8 @@ class Budget:
         self.blocks = blocks
         self.count += 1
         size = self.size()
-        if size!=BASE_BYTES+4*(len(DIMS)+sum(n*r for n,r in zip(DIMS,ranks))) or size>CAP:
+        if (size!=BASE_BYTES+4*(len(DIMS)+sum(n*r for n,r in zip(DIMS,ranks)))
+                or size>CAP-4*(LIMIT-self.limit)):
             raise ArithmeticError("resident bytes")
         self.report(dict(after=self.count,history_bytes=size,inverse_rms=self.residual,
                          trace_error=trace_error,scale=scale,inherited=baseline,jump=jump,

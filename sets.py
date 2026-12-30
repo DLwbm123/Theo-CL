@@ -64,7 +64,7 @@ def epoch(net, task, data, history, order, lr, *, observe=None):
 
 
 def train_task(net, history, samples, s, arm, t, trial=False, *, pairwise=False,
-               correction_fn=correct, initial_lr=None):
+               correction_fn=correct, initial_lr=None, epochs=None):
     train, valid = samples
     x,y = train
     lr = (.05 if arm == "sgp05" else .01) if initial_lr is None else initial_lr
@@ -74,7 +74,12 @@ def train_task(net, history, samples, s, arm, t, trial=False, *, pairwise=False,
     best, wait, updates, correction_seconds = math.inf, 0, [], 0.
     torch.cuda.synchronize()
     start = perf_counter()
-    for e in range(1, 3 if trial else 201):
+    limit = 2 if trial else 200
+    if epochs is not None:
+        if not 1 <= epochs <= limit:
+            raise ValueError("invalid epoch cap")
+        limit = epochs
+    for e in range(1, limit+1):
         # Epoch RNG is independent of the other methods' stopping epochs.
         torch.manual_seed(810000+s*10000+t*300+e)
         order = torch.as_tensor(np.random.default_rng([s,t,e,501]).permutation(len(x)), device=x.device)

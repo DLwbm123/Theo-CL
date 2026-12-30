@@ -21,13 +21,18 @@ def unit(v):
 
 
 @torch.no_grad()
-def correct(model, history, task, data, rotate, *, pairwise=True, normal=None, frontier=None):
+def correct(model, history, task, data, rotate, *, pairwise=True, normal=None, frontier=None,
+            choice=None):
     """A is a subset of the completed epoch, B a different current training subset."""
     model.eval()
     w = model.flat().double()
     row = dict(reference=0, rotated=0, code="basis", q_reference=0., q_final=0.,
                length=0., difference=0., first=0., second=0., match_a=0., match_b=0.,
                angle=0., tries=0, kkt=0., stationary=0.)
+    if choice is not None:
+        if rotate or normal is not None or frontier is not None:
+            raise ValueError("incompatible correction options")
+        row.update(choice.blank())
 
     def losses(v, count=2, grad=False):
         with torch.set_grad_enabled(grad):
@@ -89,7 +94,14 @@ def correct(model, history, task, data, rotate, *, pairwise=True, normal=None, f
     U, V = torch.stack(U), torch.stack(V)
     b, K = U @ h, V @ U.T
     small = Model(b.cpu().numpy(), K.cpu().numpy())
-    coeff, info = solve(small, -(U @ q).cpu().numpy(), "joint2")
+    side_constraint = -(U @ q).cpu().numpy()
+    if choice is None:
+        coeff, info = solve(small, side_constraint, "joint2")
+    else:
+        coeff, info = choice.solve(model, history, small, U, side_constraint, row)
+        if info["reason"] != "step":
+            row.update(code=info["reason"], kkt=info["residual"])
+            return row
     row["kkt"] = info["residual"]
     d = w.new_tensor(coeff) @ U
     ell = info["length"]
@@ -117,6 +129,9 @@ def correct(model, history, task, data, rotate, *, pairwise=True, normal=None, f
         raise ArithmeticError("bad reference")
     if change>=0:
         row["code"] = "reference_cost"
+        return row
+    if choice is not None and not choice.accept(model,history,r,change,row):
+        row["code"] = "envelope"
         return row
     row.update(reference=1, q_reference=change, q_final=change, length=actual, first=da,
                second=db, code="reference")
