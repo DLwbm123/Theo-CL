@@ -10,7 +10,7 @@ from torch.nn import functional as F
 from .factors import calibrate
 
 
-def batches(root, seed, test=False):
+def batches(root, seed, test=False, *, class_order=None):
     """Read the local, trusted CIFAR-100 Python distribution. No downloader."""
     with (Path(root)/("test" if test else "train")).open("rb") as src:
         raw = pickle.load(src, encoding="bytes")
@@ -19,6 +19,12 @@ def batches(root, seed, test=False):
     n = 10000 if test else 50000
     if x.shape != (n, 3072) or x.dtype != np.uint8 or not np.all(np.bincount(y, minlength=100) == n//100):
         raise ValueError("unexpected dataset")
+    if class_order is not None:
+        order = np.asarray(class_order)
+        if (order.shape != (100,) or not np.issubdtype(order.dtype, np.integer)
+                or not np.array_equal(np.sort(order), np.arange(100))):
+            raise ValueError("invalid class order")
+        y = np.argsort(order)[y]
     x = torch.from_numpy(x.reshape(n,3,32,32)).to("cuda", dtype=torch.float32)/255
     x = (x-x.new_tensor([125.3,123.,113.9])[None,:,None,None]/255)/(x.new_tensor([63.,62.1,66.7])[None,:,None,None]/255)
     target = torch.as_tensor(y%10, device="cuda")
